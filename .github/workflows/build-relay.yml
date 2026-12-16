@@ -8,7 +8,7 @@ name: Build relay APK
 
 on:
   push:
-    branches: [feat/nullbeat-relay]
+    branches: [feat/nullbeat-relay, feat/eclipse-addons-perf]
   workflow_dispatch:
 
 jobs:
