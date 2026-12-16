@@ -50,6 +50,7 @@ class StreamingPreference @Inject constructor(
     private val cellularKey = booleanPreferencesKey("streaming_on_cellular")
     private val qualityKey = stringPreferencesKey("streaming_quality_tier")
     private val forceYouTubeFallbackKey = booleanPreferencesKey("force_youtube_fallback")
+    private val youtubeEnabledKey = booleanPreferencesKey("stream_source_youtube")
     private val forceQbdlxOnlyKey = booleanPreferencesKey("force_qbdlx_only")
     private val skipQobuzKey = booleanPreferencesKey("test_skip_qobuz")
     // Retained only so [purgeRetiredKeys] can delete them from existing
@@ -82,6 +83,11 @@ class StreamingPreference @Inject constructor(
      */
     val forceYouTubeFallback: Flow<Boolean> = context.streamingDataStore.data.map { prefs ->
         prefs[forceYouTubeFallbackKey] ?: false
+    }
+
+    /** User-facing switch: allow YouTube as the last-resort streaming source (on by default). */
+    val youtubeEnabled: Flow<Boolean> = context.streamingDataStore.data.map { prefs ->
+        prefs[youtubeEnabledKey] ?: true
     }
 
     /**
@@ -150,6 +156,13 @@ class StreamingPreference @Inject constructor(
     /** [forceYouTubeFallback], honored only on debuggable builds (see [devInstrumentsEnabled]). */
     suspend fun isForceYouTubeFallback(): Boolean =
         devForceToggle(forceYouTubeFallback, "force_youtube_fallback")
+
+    /** Whether YouTube is allowed as the last-resort streaming source. */
+    suspend fun isYoutubeEnabled(): Boolean = youtubeEnabled.first()
+
+    suspend fun setYoutubeEnabled(value: Boolean) {
+        context.streamingDataStore.edit { it[youtubeEnabledKey] = value }
+    }
 
     suspend fun isForceQbdlxOnly(): Boolean = devForceToggle(forceQbdlxOnly, "force_qbdlx_only")
 

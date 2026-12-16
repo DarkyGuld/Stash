@@ -372,6 +372,7 @@ class StreamSourceRegistry internal constructor(
         // gets asked first; everything else in the normal chain is unchanged. The force-qbdlx
         // toggle outranks it (both on is contradictory; the older instrument wins).
         val skipQobuz = streamingPreference.isSkipQobuz()
+        val youtubeOn = streamingPreference.isYoutubeEnabled()
         val resolvers = buildList<Pair<String, suspend (TrackEntity) -> StreamUrl?>> {
             if (streamingPreference.isForceQbdlxOnly()) {
                 // Test toggle: qbdlx (direct-Qobuz) ONLY — skip every other source
@@ -388,13 +389,13 @@ class StreamSourceRegistry internal constructor(
                 // same change, or a stale pref with no UI left to clear it routes
                 // every track through a dead source.
                 if (allowYouTube && allowYtDlp) add("jiosaavn" to jiosaavn::resolve)
-                if (allowYouTube) add("youtube" to { t: TrackEntity -> youtube.resolve(t, allowYtDlp) })
+                if (youtubeOn && allowYouTube) add("youtube" to { t: TrackEntity -> youtube.resolve(t, allowYtDlp) })
             } else if (streamingPreference.isForceYouTubeFallback()) {
                 // Test toggle: skip the lossless sources, forcing the
                 // YouTube fallback path. Still gated by allowYouTube so the
                 // background-fill keeps resolving nothing (matching a genuine
                 // both-sources-down outage).
-                if (allowYouTube) add("youtube" to { t: TrackEntity -> youtube.resolve(t, allowYtDlp) })
+                if (youtubeOn && allowYouTube) add("youtube" to { t: TrackEntity -> youtube.resolve(t, allowYtDlp) })
             } else {
                 // Prefer Tidal AAC: Tidal's 320 kbps AAC (`?aac=only&hires=0`, the AAC
                 // download mode's request) ahead of Qobuz, for a listener saving data. Only
@@ -527,7 +528,7 @@ class StreamSourceRegistry internal constructor(
                 if (allowYouTube && allowYtDlp) {
                     add("jiosaavn" to jiosaavn::resolve)
                 }
-                if (allowYouTube) add("youtube" to { t: TrackEntity -> youtube.resolve(t, allowYtDlp) })
+                if (youtubeOn && allowYouTube) add("youtube" to { t: TrackEntity -> youtube.resolve(t, allowYtDlp) })
             }
         }
         // Which sources are actually IN PLAY for this resolve, and why.
@@ -557,7 +558,7 @@ class StreamSourceRegistry internal constructor(
         // consults JioSaavn first (its rank is unchanged), then the fast lane, and
         // only then the yt-dlp-capable rung. Foreground resolves only: the
         // speculative background fill keeps its cheap sequential chain.
-        val hedged = allowYouTube && allowYtDlp && resolvers.size > 1 && resolvers.last().first == "youtube" &&
+        val hedged = youtubeOn && allowYouTube && allowYtDlp && resolvers.size > 1 && resolvers.last().first == "youtube" &&
             resolvers.none { it.first == TIDAL_DEFERRED || it.first == ADDON_DEFERRED || it.first == ADDON_LOSSY_DEFERRED }
 
         // For the diagnostics bundle's "Recent resolves": the rung that served, set at each

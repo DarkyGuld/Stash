@@ -426,6 +426,18 @@ class SettingsViewModel @Inject constructor(
         streamingPreference.setForceYouTubeFallback(v)
     }
 
+    /** User-facing YouTube fallback switch (on by default). */
+    val youtubeEnabled: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        streamingPreference.youtubeEnabled.stateIn(
+            scope = viewModelScope,
+            started = kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
+            initialValue = true,
+        )
+
+    fun setYoutubeEnabled(v: Boolean) = viewModelScope.launch {
+        streamingPreference.setYoutubeEnabled(v)
+    }
+
     val forceQbdlxOnly: kotlinx.coroutines.flow.StateFlow<Boolean> =
         streamingPreference.forceQbdlxOnly.stateIn(
             scope = viewModelScope,

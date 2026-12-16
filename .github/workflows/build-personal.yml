@@ -1,0 +1,86 @@
+name: Build personal release APK
+
+# Personal release: latest upstream base + NullBeat relay baked in + YouTube fallback toggle.
+# Builds on a GitHub-hosted runner (16 GB) and publishes the APK as a GitHub Release asset.
+
+on:
+  push:
+    branches: [feat/upstream-all]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: assembleRelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Install NDK and CMake
+        run: |
+          echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+
+      - name: Fix gradlew permission
+        run: chmod +x gradlew
+
+      - name: Build release APK with the relay baked in
+        env:
+          TIDAL_RELAY_URL: ${{ secrets.TIDAL_RELAY_URL }}
+        run: |
+          test -n "$TIDAL_RELAY_URL" || { echo "TIDAL_RELAY_URL secret is missing"; exit 1; }
+          ./gradlew :app:assembleRelease -Pstash.mornye=skip --no-daemon --stacktrace \
+            "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+
+      - name: Verify APK and relay
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          python3 - <<'EOF'
+          import zipfile
+          z = zipfile.ZipFile('app/build/outputs/apk/release/app-release.apk')
+          hit = any(b'music1.ferlis.net' in z.read(n) for n in z.namelist() if n.endswith('.dex'))
+          print('relay i dex:', hit)
+          raise SystemExit(0 if hit else 1)
+          EOF
+          cp "$APK" Stash-0.9.159-personal.apk
+          ls -lh Stash-0.9.159-personal.apk
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stash-personal-apk
+          path: Stash-0.9.159-personal.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release in DarkyGuld/Stash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN" || { echo "RELEASE_TOKEN secret is missing"; exit 1; }
+          TAG="v0.9.159-personal"
+          if gh release view "$TAG" -R DarkyGuld/Stash >/dev/null 2>&1; then
+            gh release upload "$TAG" Stash-0.9.159-personal.apk -R DarkyGuld/Stash --clobber
+          else
+            gh release create "$TAG" Stash-0.9.159-personal.apk \
+              -R DarkyGuld/Stash \
+              --target feat/upstream-all \
+              --title "Stash 0.9.159 personal" \
+              --notes "Upstream 0.9.127 base (Stash Bot, Sessions, new radio/mixes) with YouTube fallback toggle, NullBeat relay baked in, and personal signing." \
+              --prerelease
+          fi

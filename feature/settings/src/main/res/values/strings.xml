@@ -635,6 +635,8 @@
     <string name="settings_mode_offline">Offline</string>
     <string name="settings_stream_on_cellular_title">Stream on cellular</string>
     <string name="settings_stream_on_cellular_desc">Uses mobile data</string>
+    <string name="settings_stream_youtube_title">YouTube fallback</string>
+    <string name="settings_stream_youtube_desc">Allow YouTube as the last-resort streaming source</string>
     <string name="settings_force_qobuz_debug_title">Force Qobuz only (debug)</string>
     <string name="settings_force_qobuz_debug_desc">Debug builds only. Routes streaming and downloads through Qobuz with no YouTube fallback.</string>
     <string name="settings_skip_qobuz_debug_title" translatable="false">Test: skip Qobuz (Tidal first)</string>

@@ -1,5 +1,7 @@
 package com.stash.data.download.lossless.tidal
 
+import com.stash.data.download.BuildConfig
+
 import com.stash.core.addons.UserAddonEntry
 import com.stash.core.addons.UserAddonKind
 import com.stash.core.addons.UserAddons
@@ -53,12 +55,16 @@ class OwnTidalServer(
      */
     val endpoint: Flow<String?> = flow {
         users.loadedEntries()
-        emitAll(combine(users.entries, prefs.bitchordEndpoint) { entries, legacy -> sealed(entries)?.base ?: legacy })
+        emitAll(combine(users.entries, prefs.bitchordEndpoint) { entries, legacy ->
+            sealed(entries)?.base ?: legacy ?: BuildConfig.TIDAL_RELAY_URL.takeIf { it.isNotBlank() }
+        })
     }.distinctUntilChanged()
 
     /** The server now, once the sealed store has been read; null with none set. */
     suspend fun now(): Server? =
-        sealed(users.loadedEntries()) ?: prefs.bitchordEndpointNow()?.let { Server(it, prefs.bitchordAccessTokenNow()) }
+        sealed(users.loadedEntries())
+            ?: prefs.bitchordEndpointNow()?.let { Server(it, prefs.bitchordAccessTokenNow()) }
+            ?: BuildConfig.TIDAL_RELAY_URL.takeIf { it.isNotBlank() }?.let { Server(it, null) }
 
     /**
      * Removes the server and its token, sealed and plain: the Tidal rung goes back to Stash's.

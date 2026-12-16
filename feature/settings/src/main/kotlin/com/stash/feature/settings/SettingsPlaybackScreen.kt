@@ -66,6 +66,7 @@ fun SettingsPlaybackScreen(
     val streamingEnabled by viewModel.streamingEnabled.collectAsStateWithLifecycle()
     val streamOnCellular by viewModel.streamOnCellular.collectAsStateWithLifecycle()
     val forceYouTubeFallback by viewModel.forceYouTubeFallback.collectAsStateWithLifecycle()
+    val youtubeEnabled by viewModel.youtubeEnabled.collectAsStateWithLifecycle()
     val forceQbdlxOnly by viewModel.forceQbdlxOnly.collectAsStateWithLifecycle()
     val skipQobuz by viewModel.skipQobuz.collectAsStateWithLifecycle()
     // Gates developer instruments out of release builds. Read from the installed
@@ -126,6 +127,14 @@ fun SettingsPlaybackScreen(
                             subtitle = stringResource(R.string.settings_stream_on_cellular_desc),
                             checked = streamOnCellular,
                             onCheckedChange = viewModel::onStreamOnCellularToggle,
+                        )
+                    }
+                    add {
+                        SettingsToggleRow(
+                            title = stringResource(R.string.settings_stream_youtube_title),
+                            subtitle = stringResource(R.string.settings_stream_youtube_desc),
+                            checked = youtubeEnabled,
+                            onCheckedChange = viewModel::setYoutubeEnabled,
                         )
                     }
                     // Force-Qobuz is a DEVELOPER instrument and is debug-only below.

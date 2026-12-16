@@ -25,6 +25,7 @@ fun qbdlxProp(key: String, env: String) =
 // The APK never contains a relay hostname; the list lives behind this URL.
 val losslessConfigUrl = qbdlxProp("lossless.configUrl", "LOSSLESS_CONFIG_URL")
 val losslessConfigPubKey = qbdlxProp("lossless.configPubKey", "LOSSLESS_CONFIG_PUBKEY")
+val tidalRelayUrl = qbdlxProp("tidal.relayUrl", "TIDAL_RELAY_URL")
 
 android {
     namespace = "com.stash.data.download"
@@ -32,6 +33,7 @@ android {
     defaultConfig {
         buildConfigField("String", "LOSSLESS_CONFIG_URL", "\"$losslessConfigUrl\"")
         buildConfigField("String", "LOSSLESS_CONFIG_PUBKEY", "\"$losslessConfigPubKey\"")
+        buildConfigField("String", "TIDAL_RELAY_URL", "\"$tidalRelayUrl\"")
     }
 
     buildFeatures {
