@@ -26,6 +26,12 @@ internal val TICKER_ANNOUNCEMENTS = listOf(
 internal const val ANNOUNCEMENT_EVERY = 3
 
 /**
+ * How long the Home tape's loop sleeps after each step: the next step lands on the first frame after it, about 33 ms
+ * after the last one, so the tape takes about 30 steps a second instead of one every frame (every step redraws Home).
+ */
+internal const val TAPE_STEP_WAIT_MS = 25L
+
+/**
  * Weaves [announcements] between [shoutouts]: one announcement after every
  * [every] supporters (cycling through the list), and any announcements not
  * yet used are appended at the end so every cycle of the tape carries the

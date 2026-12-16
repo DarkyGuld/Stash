@@ -300,6 +300,7 @@ dependencies {
     implementation(libs.core.ktx)
     implementation(libs.appcompat)
     implementation(libs.activity.compose)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.lifecycle.runtime.compose)
     // ProcessLifecycleOwner — used by StashApplication to start/stop
     // SquidCookieAutoRefresher on app foreground/background transitions.

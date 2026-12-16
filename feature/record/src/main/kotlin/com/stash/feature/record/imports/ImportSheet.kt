@@ -182,7 +182,7 @@ fun RecordImportHost(onOpenRecord: () -> Unit, onConnectLastfm: () -> Unit = {},
         ) {
             AnimatedContent(
                 targetState = state.step(),
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = { fadeIn(androidx.compose.animation.core.tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS)) togetherWith fadeOut(androidx.compose.animation.core.tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS)) },
                 label = "import step",
             ) { step ->
                 Column {
@@ -423,7 +423,7 @@ private fun Working(progress: ImportProgress, onCancel: () -> Unit) {
     val year = (progress as? ImportProgress.Read)?.year
     if (year != null) {
         val spoken = stringResource(R.string.record_import_year, year)
-        AnimatedContent(targetState = year, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "year") { y ->
+        AnimatedContent(targetState = year, transitionSpec = { fadeIn(androidx.compose.animation.core.tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS)) togetherWith fadeOut(androidx.compose.animation.core.tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS)) }, label = "year") { y ->
             Text(
                 "$y",
                 style = MaterialTheme.typography.displaySmall.copy(fontFamily = SpaceGrotesk, fontWeight = FontWeight.Bold, fontSize = 44.sp),

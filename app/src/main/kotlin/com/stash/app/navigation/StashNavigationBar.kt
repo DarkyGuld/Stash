@@ -62,7 +62,7 @@ import com.stash.core.ui.theme.StashTheme
 private val NavBarHeight = 64.dp
 
 /** Namida's NavigationBar(animationDuration: Duration(seconds: 1)). */
-private const val NAV_ITEM_ANIM_MS = 1000
+private const val NAV_ITEM_ANIM_MS = com.stash.core.ui.theme.StashMotion.NAV_ITEM_MS
 
 /** Flutter's Curves.easeInOutCubicEmphasized, as Material 3's emphasized easing. */
 private val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)

@@ -1,5 +1,11 @@
 package com.stash.app.navigation
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -11,9 +17,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.stash.core.ui.components.LocalBottomChromeInset
+import com.stash.core.ui.theme.StashMotion
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -69,6 +77,15 @@ import com.stash.feature.sync.SyncScreen
  * (StashScaffold's PlayerSheetOverlay). [NowPlayingRoute] survives as a shim for back stacks
  * saved by older builds.
  */
+/** Both ends of the move are bottom-bar tabs: a tab switch, not a page opening. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean {
+    fun NavBackStackEntry.isTab() = TopLevelDestination.entries.any { destination.hasRoute(it.route::class) }
+    return initialState.isTab() && targetState.isTab()
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.navMs(): Int =
+    if (isTabSwitch()) StashMotion.TAB_SWITCH_MS else StashMotion.PUSH_POP_MS
+
 @Composable
 fun StashNavHost(
     navController: NavHostController,
@@ -142,6 +159,15 @@ private fun StashNavGraph(
         navController = navController,
         startDestination = startDestination,
         modifier = modifier,
+        // Navigation's own default is a 700 ms fade of both screens, which dips dark halfway (two half-faded
+        // opaque screens over the black window). Ours: the screen coming on top fades in over the one under it,
+        // which stays solid, so there is no dip; a tab switch is the quickest, a page pushed or popped inside
+        // a tab a little longer. The pop pair is what Back and predictive Back play. Lengths live in
+        // StashMotion; "Remove animations" makes them 0.
+        enterTransition = { fadeIn(tween(navMs())) },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { fadeOut(tween(navMs())) },
     ) {
         composable<HomeRoute> { homeEntry ->
             HomeScreen(

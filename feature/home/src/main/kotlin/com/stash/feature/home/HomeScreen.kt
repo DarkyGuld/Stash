@@ -1285,6 +1285,7 @@ private fun SupporterTicker(
         if (!tapeActive) return@LaunchedEffect
         while (true) {
             withFrameMillis { nowMs = System.currentTimeMillis() }
+            kotlinx.coroutines.delay(TAPE_STEP_WAIT_MS)
         }
     }
     val velocityPxPerSec = with(LocalDensity.current) { TickerSpeedPerSec.toPx() }
