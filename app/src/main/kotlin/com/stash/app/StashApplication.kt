@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import coil3.SingletonImageLoader
 import android.util.Log
+import com.stash.core.common.startup.StartupSettled
 import com.stash.core.data.addons.BackgroundCatalogPrefetchWorker
 import com.stash.core.data.db.MixPinCleanup
 import com.stash.core.data.db.dao.ArtistProfileCacheDao
@@ -379,6 +380,8 @@ class StashApplication : Application(), Configuration.Provider {
         // Begin capturing the logcat tail as early as possible so the most
         // recent logs are available to attach when the user shares a report.
         logcatCapture.start()
+        // When this start counts as settled (first screen drawn and its content in): the head-start work below waits for it.
+        com.stash.app.startup.StartupWatcher.watch(this)
         // Install the app-wide Coil ImageLoader synchronously so it is ready
         // for the first Compose frame (and any AsyncImage composed before any
         // async startup work completes).
@@ -475,7 +478,12 @@ class StashApplication : Application(), Configuration.Provider {
         // YouTube PO tokens: learn a visitor id and boot BotGuard now, so the
         // first play's InnerTube URL passes the GVS wall instead of falling to
         // yt-dlp (13.8 s measured 2026-09-06). Best-effort; failures log only.
-        applicationScope.launch { runCatching { innerTubeClient.warmPoTokens() } }
+        // Once the start has settled (StartupSettled): BotGuard runs in a WebView, and making the first one held the
+        // main thread ~0.2 s (Pixel 5, 2026-12-12), right while Home drew its first content.
+        applicationScope.launch {
+            StartupSettled.await()
+            runCatching { innerTubeClient.warmPoTokens() }
+        }
         applicationScope.launch {
             // Best-effort: a startup DB write that throws (e.g.
             // SQLiteFullException on a device the user filled with FLAC) must
@@ -607,8 +615,14 @@ class StashApplication : Application(), Configuration.Provider {
             //
             // Not under Battery Saver either: a nightly download and a QuickJS extraction are the
             // heaviest thing a cold start does, and downloads still freshen it themselves.
+            //
+            // And not before the start has settled (StartupSettled), at background priority: the
+            // extraction's python and QuickJS took ~3.5 s of CPU in the first 6 s of a cold start,
+            // on the two big cores, which pushed the main thread onto the little ones while Home
+            // drew (Pixel 5, 2026-12-12).
+            StartupSettled.await()
             if (!saverAtStart && connectivityMonitor.isConnected()) {
-                ytDlpManager.ensureFreshened()
+                ytDlpManager.prewarm()
             }
         }
         // Warm up music.youtube.com TLS + DNS in the first 2s of launch so
@@ -745,7 +759,13 @@ class StashApplication : Application(), Configuration.Provider {
         // Health covers any rows that slipped through, and the worker's
         // own predicate is idempotent.
         maybeEnqueueQualityBackfill()
-        maybeEnqueueBlocklistIntegrity()
+        // Once the start has settled (StartupSettled): the sweep reads every track row, and it runs on every start
+        // (KEEP keeps only unfinished work), 2.4 s from 0.5 s after the start with 35,000 songs on a Pixel 5
+        // (2026-12-12), right while Home loaded its content.
+        applicationScope.launch {
+            StartupSettled.await()
+            maybeEnqueueBlocklistIntegrity()
+        }
         applicationScope.launch { maybeEnqueueCanonicalRecompute() }
         applicationScope.launch { maybeEnqueueDuplicateCleanup() }
         // Also fire a one-shot check on every cold start so a release pushed
