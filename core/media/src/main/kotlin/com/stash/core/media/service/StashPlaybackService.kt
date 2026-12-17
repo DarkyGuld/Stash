@@ -370,6 +370,9 @@ class StashPlaybackService : MediaLibraryService() {
          */
         private const val PREFETCH_POLL_INTERVAL_MS = 5_000L
 
+        /** How many upcoming queue tracks get their URL and first cache chunk warmed. */
+        private const val URL_PREFETCH_AHEAD = 2
+
         /**
          * Crossfade arm-poll cadence. Finer than the prefetch poll so the fade
          * fires within the chosen 1–12 s window before track end; 250 ms keeps
@@ -662,6 +665,9 @@ class StashPlaybackService : MediaLibraryService() {
             updateCustomLayout()
             onTrackTransitionForLoudness(mediaItem)
             prefetchOrchestrator.resetSession()
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
+                prefetchUrlsAhead(crossfadeEngine?.masterPlayer)
+            }
             // While casting the master is stopped; castListener drives presence and the poll.
             if (isCasting) return
             val master = crossfadeEngine?.masterPlayer
@@ -2133,6 +2139,30 @@ class StashPlaybackService : MediaLibraryService() {
         } else {
             startForeground(id, notification)
         }
+    }
+
+    /** The next [count] queue items' track ids (URL + first-chunk warm). */
+    private fun queueTrackIdsAhead(player: Player?, count: Int): List<Long> {
+        val p = player ?: return emptyList()
+        val index = p.currentMediaItemIndex
+        if (index < 0) return emptyList()
+        return (1..count)
+            .mapNotNull { offset ->
+                (index + offset).takeIf { it < p.mediaItemCount }?.let(p::getMediaItemAt)
+            }
+            .mapNotNull { it.mediaId.toLongOrNull() }
+    }
+
+    /**
+     * Warms the resolved stream URL and first cache chunk for the next couple of tracks as soon
+     * as the queue knows them, so auto-advance and a manual skip hit memory + cached bytes instead
+     * of paying resolve + TLS + first-byte latency.
+     */
+    private fun prefetchUrlsAhead(player: Player?) {
+        if (!streamAllowedNow()) return
+        val ids = queueTrackIdsAhead(player, URL_PREFETCH_AHEAD)
+        if (ids.isEmpty()) return
+        prefetchOrchestrator.prefetchUrlsAhead(serviceScope, ids)
     }
 
     /**

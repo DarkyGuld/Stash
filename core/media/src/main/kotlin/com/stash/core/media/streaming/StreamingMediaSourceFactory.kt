@@ -127,6 +127,30 @@ class StreamingMediaSourceFactory @Inject constructor(
         return DownloadModeGate.gate(httpFactory, { streamAllowed() })
     }
 
+    /**
+     * A progressive add-on file over the shared [streamCache], keyed by track/addon/quality/path
+     * (signed query ignored), so the player and [AddonStreamPrefetcher] read and write the same
+     * entry. The upstream is the guarded add-on media source: caching never bypasses its rules.
+     * No `FLAG_BLOCK_ON_CACHE`: the player reads cached spans and fetches the rest while a
+     * prefetch is still filling the tail.
+     */
+    fun createAddonProgressive(
+        mediaItem: MediaItem,
+        stream: StreamUrl,
+        trackId: Long?,
+        upstream: DataSource.Factory,
+    ): MediaSource {
+        val cacheFactory = CacheDataSource.Factory()
+            .setCache(streamCache)
+            .setCacheWriteDataSinkFactory(CacheDataSink.Factory().setCache(streamCache))
+            .setUpstreamDataSourceFactory(upstream)
+            .setCacheKeyFactory(AddonStreamCacheKeyFactory(trackId, stream))
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val item = mediaItem.buildUpon().setUri(stream.url).build()
+        return DefaultMediaSourceFactory(DownloadModeGate.gate(cacheFactory, { streamAllowed() }))
+            .createMediaSource(item)
+    }
+
     fun createHlsMediaSource(mediaItem: MediaItem, stream: StreamUrl): MediaSource {
         val current = java.util.concurrent.atomic.AtomicReference(stream.url)
         val trackId = mediaItem.mediaId.toLongOrNull()

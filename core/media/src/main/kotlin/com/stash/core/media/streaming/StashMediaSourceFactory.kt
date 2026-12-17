@@ -421,6 +421,10 @@ class StashMediaSourceFactory(
                             } else {
                                 streamingFactory.createDashMediaSource(stamped, resolved.url, null)
                             }
+                        } else if (resolved != null && resolved.isAddonProgressiveHttp() && addonSourceFactory != null) {
+                            // Addon progressive file: cache it under the stable addon key so a
+                            // prefetched first chunk is read by the player.
+                            checked(streamingFactory.createAddonProgressive(item, resolved, trackId, addonSourceFactory), resolved, item)
                         } else {
                             checkedLazy(item)
                         }
@@ -455,11 +459,24 @@ class StashMediaSourceFactory(
         // An add-on's URL on the add-on media client, or refused: never on the default source. Judged
         // by what its bytes are before a sound of it plays (AddonStreamCheck).
         if (isAddonOrigin(mediaItem)) {
+            val uriText = uri?.toString()
+            val trackId = mediaItem.mediaId.toLongOrNull()
+            val cached = trackId?.let(urlCache::get)
+            if (addonSourceFactory != null && cached != null && uriText != null &&
+                cached.url == uriText && cached.isAddonProgressiveHttp()
+            ) {
+                return checked(streamingFactory.createAddonProgressive(mediaItem, cached, trackId, addonSourceFactory), cached, mediaItem)
+            }
             return addonFactory?.let { checked(it.createMediaSource(mediaItem), mediaItem) } ?: unwiredAddonFactory.createMediaSource(mediaItem)
         }
         return localFactory.createMediaSource(mediaItem)
     }
 }
+
+/** A progressive HTTP stream an add-on answered (not HLS/DASH, not a Mornye phone scheme). */
+private fun StreamUrl.isAddonProgressiveHttp(): Boolean =
+    AddonPlayback.isAddonOrigin(origin) && !isHls && !isDash &&
+        (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true))
 
 /** What [StashMediaSourceFactory] says when an add-on's stream reaches it with no add-on source to read it on. */
 internal const val ADDON_NOT_WIRED = "add-on playback isn't wired"

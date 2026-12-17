@@ -57,14 +57,14 @@ jobs:
           print('relay i dex:', hit)
           raise SystemExit(0 if hit else 1)
           EOF
-          cp "$APK" Stash-0.9.159-personal.apk
-          ls -lh Stash-0.9.159-personal.apk
+          cp "$APK" Stash-0.9.160-personal.apk
+          ls -lh Stash-0.9.160-personal.apk
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: stash-personal-apk
-          path: Stash-0.9.159-personal.apk
+          path: Stash-0.9.160-personal.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -73,14 +73,14 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           test -n "$GH_TOKEN" || { echo "RELEASE_TOKEN secret is missing"; exit 1; }
-          TAG="v0.9.159-personal"
+          TAG="v0.9.160-personal"
           if gh release view "$TAG" -R DarkyGuld/Stash >/dev/null 2>&1; then
-            gh release upload "$TAG" Stash-0.9.159-personal.apk -R DarkyGuld/Stash --clobber
+            gh release upload "$TAG" Stash-0.9.160-personal.apk -R DarkyGuld/Stash --clobber
           else
-            gh release create "$TAG" Stash-0.9.159-personal.apk \
+            gh release create "$TAG" Stash-0.9.160-personal.apk \
               -R DarkyGuld/Stash \
               --target feat/upstream-all \
-              --title "Stash 0.9.159 personal" \
-              --notes "Upstream 0.9.127 base (Stash Bot, Sessions, new radio/mixes) with YouTube fallback toggle, NullBeat relay baked in, and personal signing." \
+              --title "Stash 0.9.160 personal" \
+              --notes "Restores the fast add-on playback path: progressive add-on audio is cached under a stable key, first chunks are warmed ahead, the next two queue tracks are prefetched, and add-on stream checks still apply. Includes the 0.9.159 upstream features, YouTube fallback toggle and baked NullBeat relay." \
               --prerelease
           fi

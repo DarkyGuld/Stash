@@ -2,7 +2,9 @@ package com.stash.core.media.streaming
 
 import android.util.Log
 import com.stash.core.data.db.dao.TrackDao
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Collections
 import javax.inject.Inject
@@ -53,6 +55,8 @@ class PrefetchOrchestrator @Inject constructor(
     private val trackDao: TrackDao,
     /** Data saver ([StreamQualityPolicy.dataSaverApplies]); null in hand-built tests (never applies). */
     private val qualityPolicy: StreamQualityPolicy? = null,
+    /** First-chunk file warm into the shared stream cache; null in hand-built tests. */
+    private val firstChunk: AddonStreamPrefetcher? = null,
 ) {
     /**
      * Track ids for which a prefetch resolve has been attempted in the
@@ -62,6 +66,42 @@ class PrefetchOrchestrator @Inject constructor(
     private val attempted: MutableSet<Long> = Collections.newSetFromMap(
         java.util.concurrent.ConcurrentHashMap()
     )
+
+    /** The in-flight "URL for the next tracks" warm; a queue change cancels it. */
+    private var urlPrefetchJob: Job? = null
+
+    /**
+     * Warms the resolved stream URL and its first cache chunk for the next [trackIds] — as soon
+     * as the queue knows them, not at the 60 % auto-advance threshold. Sequential (concurrency
+     * 1), replaced on every call so a queue change cancels stale work. This is the old Eclipse
+     * fast-path behaviour: the common auto-advance and manual skip then hit memory + cached
+     * bytes instead of paying resolve + TLS + first-byte latency.
+     */
+    fun prefetchUrlsAhead(scope: CoroutineScope, trackIds: List<Long>) {
+        urlPrefetchJob?.cancel()
+        if (trackIds.isEmpty()) return
+        urlPrefetchJob = scope.launch {
+            if (qualityPolicy?.dataSaverApplies() == true) return@launch
+            for (id in trackIds.distinct()) {
+                val track = trackDao.getById(id) ?: continue
+                if (track.isDownloaded) continue
+                if (track.source == com.stash.core.model.MusicSource.CLOUD) continue
+                if (!track.isStreamable && track.isStreamableCheckedAt != null) continue
+                val cached = streamUrlCache.get(id)?.takeUnless { it.forThisPlayOnly }
+                val resolved = cached ?: try {
+                    streamResolver.resolve(track, speculative = true)?.takeUnless { it.forThisPlayOnly }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Prefetch failed for upcoming track $id", e)
+                    null
+                } ?: continue
+                if (cached == null) streamUrlCache.put(id, resolved)
+                warmAddonChunk(id, resolved)
+                Log.d(TAG, "Prefetched stream URL for upcoming track $id")
+            }
+        }
+    }
 
     /**
      * Called by the host (service) from its periodic position poll. All
@@ -96,7 +136,11 @@ class PrefetchOrchestrator @Inject constructor(
                 // Asked first: the policy re-takes its decision before the cache below is read.
                 if (qualityPolicy?.dataSaverApplies() == true) return@launch
                 // A link an earlier play kept only for itself (a fallback while Tidal was busy) is not one.
-                if (streamUrlCache.get(nextTrackId)?.takeUnless { it.forThisPlayOnly } != null) return@launch
+                val cached = streamUrlCache.get(nextTrackId)?.takeUnless { it.forThisPlayOnly }
+                if (cached != null) {
+                    warmAddonChunk(nextTrackId, cached)
+                    return@launch
+                }
 
                 val track = trackDao.getById(nextTrackId) ?: return@launch
                 if (track.isDownloaded) return@launch
@@ -117,6 +161,7 @@ class PrefetchOrchestrator @Inject constructor(
                     Log.d(TAG, "Prefetch for track $nextTrackId fell back while a lossless source is busy; not kept")
                 } else if (resolved != null) {
                     streamUrlCache.put(nextTrackId, resolved)
+                    warmAddonChunk(nextTrackId, resolved)
                     Log.d(TAG, "Prefetched stream URL for track $nextTrackId")
                 } else {
                     Log.w(TAG, "Prefetch resolve returned null for track $nextTrackId")
@@ -136,6 +181,20 @@ class PrefetchOrchestrator @Inject constructor(
      */
     fun resetSession() {
         attempted.clear()
+        urlPrefetchJob?.cancel()
+        urlPrefetchJob = null
+    }
+
+    /** Warms the first chunk of an add-on's progressive stream; never lets a warm failure cancel playback work. */
+    private suspend fun warmAddonChunk(trackId: Long, stream: StreamUrl) {
+        if (!AddonPlayback.isAddonOrigin(stream.origin)) return
+        try {
+            firstChunk?.warm(trackId, stream)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "first-chunk warm failed for track $trackId: ${e::class.java.simpleName}")
+        }
     }
 
     private companion object {
