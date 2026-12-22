@@ -178,7 +178,7 @@ class PlayerRepositoryAddonLinksTest {
             slots[firstArg()] = secondArg()
         }
         coEvery { trackDao.getById(any()) } returns null
-        coEvery { streamResolver.resolve(any(), allowYouTube = true, allowYtDlp = true, speculative = true) } returns
+        coEvery { streamResolver.resolve(any(), allowYouTube = false, allowYtDlp = true, speculative = true) } returns
             StreamUrl(url = newUrl, expiresAtMs = Long.MAX_VALUE, codec = "flac", origin = "qbdlx")
     }
 
@@ -210,7 +210,7 @@ class PlayerRepositoryAddonLinksTest {
         assertThat(putBack[1].second.localConfiguration?.uri).isNotEqualTo(radioSlot(third).localConfiguration?.uri)
         assertThat(putBack[1].second.localConfiguration?.uri?.getQueryParameter("d")).isEqualTo("210000")
         assertThat(slots[1].localConfiguration?.uri?.toString()).isEqualTo(newUrl)
-        coVerify(exactly = 1) { streamResolver.resolve(match { it.id == 2L }, allowYouTube = true, allowYtDlp = true, speculative = true) }
+        coVerify(exactly = 1) { streamResolver.resolve(match { it.id == 2L }, allowYouTube = false, allowYtDlp = true, speculative = true) }
         // Its links are out of the cache, and its notes are gone; the song playing plays on.
         assertThat(cache.get(3L)).isNull()
         assertThat(check.openedFrom(2L)).isNull()

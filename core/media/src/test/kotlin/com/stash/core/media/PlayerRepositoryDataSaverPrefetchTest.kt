@@ -153,7 +153,7 @@ class PlayerRepositoryDataSaverPrefetchTest {
 
         repo.prefetchNextTrack()
 
-        coVerify(exactly = 1) { streamResolver.resolve(any(), allowYouTube = true, allowYtDlp = true, speculative = true) }
+        coVerify(exactly = 1) { streamResolver.resolve(any(), allowYouTube = false, allowYtDlp = true, speculative = true) }
         assertThat(replacement.captured.localConfiguration?.uri?.toString()).isEqualTo("https://cdn.example/next.flac")
     }
 

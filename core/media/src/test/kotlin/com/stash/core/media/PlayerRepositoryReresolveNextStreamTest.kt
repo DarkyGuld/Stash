@@ -127,7 +127,7 @@ class PlayerRepositoryReresolveNextStreamTest {
         val addonsAnswer = CompletableDeferred<StreamUrl>()
         var asked = 0
         coEvery {
-            streamResolver.resolve(any(), allowYouTube = true, allowYtDlp = true, speculative = true)
+            streamResolver.resolve(any(), allowYouTube = false, allowYtDlp = true, speculative = true)
         } coAnswers {
             asked++
             if (asked == 1) {
@@ -184,7 +184,7 @@ class PlayerRepositoryReresolveNextStreamTest {
     private fun stream(url: String, codec: String) = StreamUrl(url = url, expiresAtMs = Long.MAX_VALUE, codec = codec)
 
     private fun resolvesNextTo(result: StreamUrl?) = coEvery {
-        streamResolver.resolve(any(), allowYouTube = true, allowYtDlp = true, speculative = true)
+        streamResolver.resolve(any(), allowYouTube = false, allowYtDlp = true, speculative = true)
     } returns result
 
     @Before
@@ -227,7 +227,7 @@ class PlayerRepositoryReresolveNextStreamTest {
 
         verify { streamUrlCache.invalidate(2L) }
         coVerify(exactly = 1) {
-            streamResolver.resolve(match { it.id == 2L }, allowYouTube = true, allowYtDlp = true, speculative = true)
+            streamResolver.resolve(match { it.id == 2L }, allowYouTube = false, allowYtDlp = true, speculative = true)
         }
         // First a placeholder without the old quality stamps, then the new stream with its own.
         assertThat(swaps).hasSize(2)
@@ -278,7 +278,7 @@ class PlayerRepositoryReresolveNextStreamTest {
         val oldAnswer = CompletableDeferred<StreamUrl>()
         var asked = 0
         coEvery {
-            streamResolver.resolve(any(), allowYouTube = true, allowYtDlp = true, speculative = true)
+            streamResolver.resolve(any(), allowYouTube = false, allowYtDlp = true, speculative = true)
         } coAnswers {
             asked++
             if (asked == 1) {
@@ -335,7 +335,7 @@ class PlayerRepositoryReresolveNextStreamTest {
         every { controller.currentMediaItemIndex } answers { if (advanced) 1 else 0 }
         every { controller.nextMediaItemIndex } answers { if (advanced) C.INDEX_UNSET else 1 }
         coEvery {
-            streamResolver.resolve(any(), allowYouTube = true, allowYtDlp = true, speculative = true)
+            streamResolver.resolve(any(), allowYouTube = false, allowYtDlp = true, speculative = true)
         } coAnswers {
             advanced = true // the song before ended while this resolved
             stream(newUrl, "aac")

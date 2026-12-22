@@ -276,7 +276,7 @@ class PlayerRepositoryFullTimelineTest {
             codec = "flac",
         )
         coEvery {
-            streamResolver.resolve(any(), allowYouTube = true, allowYtDlp = true, speculative = true)
+            streamResolver.resolve(any(), allowYouTube = false, allowYtDlp = true, speculative = true)
         } returns resolved
         val replacement = slot<MediaItem>()
         every { controller.replaceMediaItem(3, capture(replacement)) } returns Unit

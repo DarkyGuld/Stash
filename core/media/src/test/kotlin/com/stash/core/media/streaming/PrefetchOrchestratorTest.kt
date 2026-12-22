@@ -52,7 +52,7 @@ class PrefetchOrchestratorTest {
         )
         coEvery { trackDao.getById(5L) } returns track
         coEvery {
-            streamResolver.resolve(track, allowYouTube = true, allowYtDlp = true, speculative = true)
+            streamResolver.resolve(track, allowYouTube = false, allowYtDlp = true, speculative = true)
         } returns null
 
         orchestrator().onPlaybackProgress(
@@ -64,7 +64,7 @@ class PrefetchOrchestratorTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) {
-            streamResolver.resolve(track, allowYouTube = true, allowYtDlp = true, speculative = true)
+            streamResolver.resolve(track, allowYouTube = false, allowYtDlp = true, speculative = true)
         }
     }
 
@@ -90,7 +90,7 @@ class PrefetchOrchestratorTest {
             isStreamableCheckedAt = null,
         )
         coEvery { trackDao.getById(6L) } returns track
-        coEvery { streamResolver.resolve(track, speculative = true) } returns null
+        coEvery { streamResolver.resolve(track, allowYouTube = false, speculative = true) } returns null
 
         orchestrator().onPlaybackProgress(
             scope = this,
@@ -100,7 +100,7 @@ class PrefetchOrchestratorTest {
         )
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { streamResolver.resolve(track, speculative = true) }
+        coVerify(exactly = 1) { streamResolver.resolve(track, allowYouTube = false, speculative = true) }
     }
 
     @Test

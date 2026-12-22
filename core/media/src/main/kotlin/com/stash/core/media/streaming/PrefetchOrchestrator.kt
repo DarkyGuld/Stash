@@ -97,7 +97,8 @@ class PrefetchOrchestrator @Inject constructor(
                 val id = track.id
                 val cached = streamUrlCache.get(id)?.takeUnless { it.forThisPlayOnly }
                 val resolved = cached ?: try {
-                    streamResolver.resolve(track, speculative = true)?.takeUnless { it.forThisPlayOnly }
+                    streamResolver.resolve(track, allowYouTube = false, speculative = true)
+                        ?.takeUnless { it.forThisPlayOnly }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -167,7 +168,7 @@ class PrefetchOrchestrator @Inject constructor(
                 }
 
                 // speculative: never makes the shared Tidal relay search for a look-ahead.
-                val resolved = streamResolver.resolve(track, speculative = true)
+                val resolved = streamResolver.resolve(track, allowYouTube = false, speculative = true)
                 if (resolved?.forThisPlayOnly == true) {
                     // A lossy fallback while Tidal was busy: not kept. The song's own look-ahead asks again.
                     Log.d(TAG, "Prefetch for track $nextTrackId fell back while a lossless source is busy; not kept")
