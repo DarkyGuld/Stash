@@ -179,6 +179,7 @@ class AddonRefs @Inject constructor(
         paced: Boolean = false,
         download: Boolean = false,
         bySearch: Boolean = true,
+        waitForPreparing: Boolean = true,
     ): Streamed {
         val key = TidalClient.cacheKey(query)
         val rid = rowId(addon.id)
@@ -201,7 +202,7 @@ class AddonRefs @Inject constructor(
         val answer = if (download && addon.offers(Resource.DOWNLOAD)) {
             client.download(addon, ref.remoteId, request, paced)
         } else {
-            client.stream(addon, ref.remoteId, request, paced)
+            client.stream(addon, ref.remoteId, request, paced, waitForPreparing = waitForPreparing)
         }
         return when (answer) {
             is AddonResult.Ok -> {

@@ -2,6 +2,7 @@ package com.stash.core.media.streaming
 
 import android.util.Log
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.db.entity.TrackEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -57,6 +58,8 @@ class PrefetchOrchestrator @Inject constructor(
     private val qualityPolicy: StreamQualityPolicy? = null,
     /** First-chunk file warm into the shared stream cache; null in hand-built tests. */
     private val firstChunk: AddonStreamPrefetcher? = null,
+    /** Queue look-ahead hint for add-ons that advertise `prefetch`; null in hand-built tests. */
+    private val addonQueuePrefetcher: AddonQueuePrefetcher? = null,
 ) {
     /**
      * Track ids for which a prefetch resolve has been attempted in the
@@ -82,11 +85,16 @@ class PrefetchOrchestrator @Inject constructor(
         if (trackIds.isEmpty()) return
         urlPrefetchJob = scope.launch {
             if (qualityPolicy?.dataSaverApplies() == true) return@launch
-            for (id in trackIds.distinct()) {
-                val track = trackDao.getById(id) ?: continue
-                if (track.isDownloaded) continue
-                if (track.source == com.stash.core.model.MusicSource.CLOUD) continue
-                if (!track.isStreamable && track.isStreamableCheckedAt != null) continue
+            val tracks = trackIds.distinct().mapNotNull { id -> trackDao.getById(id) }
+                .filterNot { it.skipForQueuePrefetch() }
+            // The queue is known as soon as the previous track starts: hand the
+            // next songs to an add-on that can prepare their hosted fill now.
+            // Concurrent: a slow add-on hint never delays the local URL warm.
+            if (addonQueuePrefetcher != null) {
+                launch { addonQueuePrefetcher.prefetchQueue(tracks) }
+            }
+            for (track in tracks) {
+                val id = track.id
                 val cached = streamUrlCache.get(id)?.takeUnless { it.forThisPlayOnly }
                 val resolved = cached ?: try {
                     streamResolver.resolve(track, speculative = true)?.takeUnless { it.forThisPlayOnly }
@@ -154,6 +162,10 @@ class PrefetchOrchestrator @Inject constructor(
                 // prefetch for the whole synced library.
                 if (!track.isStreamable && track.isStreamableCheckedAt != null) return@launch
 
+                if (addonQueuePrefetcher != null) {
+                    launch { addonQueuePrefetcher.prefetchQueue(listOf(track)) }
+                }
+
                 // speculative: never makes the shared Tidal relay search for a look-ahead.
                 val resolved = streamResolver.resolve(track, speculative = true)
                 if (resolved?.forThisPlayOnly == true) {
@@ -184,6 +196,12 @@ class PrefetchOrchestrator @Inject constructor(
         urlPrefetchJob?.cancel()
         urlPrefetchJob = null
     }
+
+    /** A file, a cloud song, or a row already known to be unplayable needs no look-ahead. */
+    private fun TrackEntity.skipForQueuePrefetch(): Boolean =
+        isDownloaded ||
+            source == com.stash.core.model.MusicSource.CLOUD ||
+            (!isStreamable && isStreamableCheckedAt != null)
 
     /** Warms the first chunk of an add-on's progressive stream; never lets a warm failure cancel playback work. */
     private suspend fun warmAddonChunk(trackId: Long, stream: StreamUrl) {

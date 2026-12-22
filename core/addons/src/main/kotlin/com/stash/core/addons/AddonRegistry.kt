@@ -387,7 +387,18 @@ class InTreeAddonRegistry @Inject constructor(
 
     /** The entries of [lists]: the user's add-ons, then the enabled defaults. */
     private fun wanted(lists: Lists): List<Wanted> {
-        val user = lists.users.filter { it.kind == UserAddonKind.MANIFEST }.mapNotNull { e ->
+        val manifestUsers = lists.users.filter { it.kind == UserAddonKind.MANIFEST }
+        // Personal NullBeat setup: once the Selah add-on for music1.ferlis.net is
+        // installed, the old music.ferlis.net copy must not be used as a fallback.
+        // A fallback there returns direct TIDAL DASH while music1 is preparing the
+        // TorBox fill, which makes the switch look like the slow path.
+        val hasMusic1Selah = manifestUsers.any { it.enabled && urlHost(it.manifestUrl) == "music1.ferlis.net" }
+        val activeUsers = if (hasMusic1Selah) {
+            manifestUsers.filterNot { urlHost(it.manifestUrl) == "music.ferlis.net" }
+        } else {
+            manifestUsers
+        }
+        val user = activeUsers.mapNotNull { e ->
             HttpAddonClient.baseOf(e.manifestUrl)?.let {
                 Wanted(
                     e.manifestUrl, it, HttpAddonClient.manifestFileOf(e.manifestUrl), userAdded = true, token = e.token,
@@ -405,6 +416,9 @@ class InTreeAddonRegistry @Inject constructor(
         }
         return user + defaults
     }
+
+    private fun urlHost(url: String): String? =
+        runCatching { url.trim().toHttpUrlOrNull()?.host?.lowercase() }.getOrNull()
 
     /** Reads and refreshes in the background: see the class doc. [configApplied] ticks on every applied config. */
     fun start(scope: CoroutineScope, configApplied: Flow<Any?>) {

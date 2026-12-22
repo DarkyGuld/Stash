@@ -141,14 +141,19 @@ class AddonStreamRung internal constructor(
     val spendsQuota: Boolean get() = addon.offers(Resource.QUOTA)
 
     /** The lossless pass: a lossless stream at the streaming tier, or null. */
-    suspend fun resolve(track: TrackEntity, tier: LosslessQualityTier?): StreamUrl? =
-        play(track, AddonRefs.Pass.LOSSLESS, request(tier))
+    suspend fun resolve(track: TrackEntity, tier: LosslessQualityTier?, speculative: Boolean = false): StreamUrl? =
+        play(track, AddonRefs.Pass.LOSSLESS, request(tier), speculative)
 
     /** The lossy pass (phase 4 §2.4): a lossy stream at [quality] (320 asks `high`, Data saver `low`), or null. */
-    suspend fun resolveLossy(track: TrackEntity, quality: LossyQuality): StreamUrl? =
-        play(track, AddonRefs.Pass.LOSSY, lossyRequest(quality))
+    suspend fun resolveLossy(track: TrackEntity, quality: LossyQuality, speculative: Boolean = false): StreamUrl? =
+        play(track, AddonRefs.Pass.LOSSY, lossyRequest(quality), speculative)
 
-    private suspend fun play(track: TrackEntity, pass: AddonRefs.Pass, request: StreamRequest): StreamUrl? {
+    private suspend fun play(
+        track: TrackEntity,
+        pass: AddonRefs.Pass,
+        request: StreamRequest,
+        speculative: Boolean = false,
+    ): StreamUrl? {
         val q = TrackQuery(
             artist = track.artist,
             title = track.title,
@@ -161,15 +166,23 @@ class AddonStreamRung internal constructor(
         // (15 s to find a song, 15 s for its stream) would let one slow server hold every song for
         // half a minute, and a slow answer never opens its breaker. Past the budget the play moves
         // on, and the overrun counts against the add-on like a timeout.
-        val budget = if (addon.dialect == AddonDialect.MORNYE) MORNYE_PLAY_BUDGET_MS else UNOFFICIAL_PLAY_BUDGET_MS
+        val longPrepareWait = !speculative &&
+            addon.manifest.resources.any { it.equals("prefetch", ignoreCase = true) }
+        val budget = when {
+            addon.dialect == AddonDialect.MORNYE -> MORNYE_PLAY_BUDGET_MS
+            longPrepareWait -> PREFETCH_PLAY_BUDGET_MS
+            else -> UNOFFICIAL_PLAY_BUDGET_MS
+        }
         val answer = if (addon.trust == Trust.UNOFFICIAL) {
-            withTimeoutOrNull(budget) { refs.stream(addon, q, pass, request) } ?: run {
+            withTimeoutOrNull(budget) {
+                refs.stream(addon, q, pass, request, waitForPreparing = !speculative)
+            } ?: run {
                 Log.i(TAG, "$name took over ${budget / 1000} s; the play moves on")
                 refs.tooSlow(addon)
                 return null
             }
         } else {
-            refs.stream(addon, q, pass, request)
+            refs.stream(addon, q, pass, request, waitForPreparing = !speculative)
         }
         val streamed = answer as? AddonRefs.Streamed.Ok ?: return null
         val info = streamed.info
@@ -203,6 +216,13 @@ class AddonStreamRung internal constructor(
          * next source while the listener is still waiting for it.
          */
         const val UNOFFICIAL_PLAY_BUDGET_MS = 6_000L
+
+        /**
+         * A Selah add-on (it advertises `prefetch`) may be waiting for its hosted
+         * NullBeat fill (up to ~30 s). Give the full wait room inside the 45 s
+         * resolve deadline instead of moving to the lossy fallbacks.
+         */
+        const val PREFETCH_PLAY_BUDGET_MS = 34_000L
 
         /**
          * The same for a Mornye extension: finding the song has the usual 6 s, then it downloads the song until it can be

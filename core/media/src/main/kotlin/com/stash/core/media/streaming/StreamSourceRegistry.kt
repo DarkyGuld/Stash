@@ -455,7 +455,7 @@ class StreamSourceRegistry internal constructor(
                     if (speculative && (rung.spendsQuota || (rung.isMornye && holdMornyeAhead))) {
                         add(ADDON_DEFERRED to { _: TrackEntity -> null })
                     } else {
-                        add(rung.name to { t: TrackEntity -> rung.resolve(t, addonTier) })
+                        add(rung.name to { t: TrackEntity -> rung.resolve(t, addonTier, speculative) })
                     }
                 }
                 // While automatic, the own-server rule moves Tidal to just ahead of Qobuz;
@@ -516,7 +516,7 @@ class StreamSourceRegistry internal constructor(
                         if (speculative && (rung.spendsQuota || (rung.isMornye && holdMornyeLossyAhead))) {
                             add(ADDON_LOSSY_DEFERRED to { _: TrackEntity -> null })
                         } else {
-                            add(rung.lossyName to { t: TrackEntity -> rung.resolveLossy(t, lossyQuality) })
+                            add(rung.lossyName to { t: TrackEntity -> rung.resolveLossy(t, lossyQuality, speculative) })
                         }
                     }
                 }

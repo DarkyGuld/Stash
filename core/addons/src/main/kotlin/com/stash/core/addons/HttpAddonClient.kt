@@ -32,13 +32,19 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionSpec
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -47,6 +53,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+/** One upcoming queue item sent to an add-on's optional `prefetch` route. */
+data class AddonPrefetchTrack(
+    val title: String,
+    val artist: String,
+    val album: String? = null,
+    val durationMs: Long? = null,
+    val isrc: String? = null,
+)
 
 /**
  * The host's HTTP client for server add-ons (Stash Add-ons v1, SPEC.md 3).
@@ -241,6 +256,7 @@ class HttpAddonClient @Inject constructor(
         CATALOG(TimeoutsMs.CATALOG, Resource.CATALOG),
         CATALOG_GENRES(TimeoutsMs.CATALOG, Resource.CATALOG),
         QUOTA(TimeoutsMs.QUOTA, Resource.QUOTA),
+        PREFETCH(5_000L, null),
     }
 
     // ---------------------------------------------------------------------------------------------- routes
@@ -355,14 +371,57 @@ class HttpAddonClient @Inject constructor(
      */
     suspend fun stream(
         addon: InstalledAddon, id: String, request: StreamRequest, paced: Boolean = false, circuit: Boolean = true,
+        waitForPreparing: Boolean = true,
     ): AddonResult<StreamInfo> =
-        streamLike(addon, Route.STREAM, "stream", id, request, paced, circuit)
+        streamLike(addon, Route.STREAM, "stream", id, request, paced, circuit, waitForPreparing)
+
+    /**
+     * Best-effort queue look-ahead hint (the optional `prefetch` resource): asks
+     * Selah to start preparing these upcoming songs in the background. Never
+     * part of the playback chain and never touches the add-on's circuit.
+     */
+    suspend fun prefetchQueue(
+        addon: InstalledAddon,
+        tracks: List<AddonPrefetchTrack>,
+    ): AddonResult<Unit> {
+        if (addon.dialect == AddonDialect.MORNYE) return AddonResult.Failed(AddonFailure.NotOffered)
+        if (addon.manifest.resources.none { it.equals("prefetch", ignoreCase = true) }) {
+            return AddonResult.Failed(AddonFailure.NotOffered)
+        }
+        if (tracks.isEmpty()) return AddonResult.Ok(Unit)
+        val payload = buildJsonObject {
+            put("purpose", "queue")
+            put("quality", addon.settings["quality"] ?: "lossless")
+            put("tracks", buildJsonArray {
+                tracks.take(5).forEach { track ->
+                    add(buildJsonObject {
+                        put("title", track.title.take(500))
+                        put("artist", track.artist.take(500))
+                        track.album?.takeIf { it.isNotBlank() }?.let { put("album", it.take(500)) }
+                        track.durationMs?.takeIf { it > 0 }?.let { put("durationMs", it) }
+                        track.isrc?.takeIf { it.isNotBlank() }?.let { put("isrc", it.take(32)) }
+                    })
+                }
+            })
+        }.toString()
+        val params = listOf("purpose" to "queue") + addon.settings.map { (k, v) -> k to v }
+        return exchange(
+            addon,
+            addon.base,
+            Route.PREFETCH,
+            listOf("prefetch"),
+            params,
+            signPayload = null,
+            optionsFor(addon),
+            body = payload,
+        ) { _, _ -> Unit }
+    }
 
     /** `GET /download/{id}` (SPEC.md 4.5): as [stream], for a file the user keeps. Paced by default. */
     suspend fun download(
         addon: InstalledAddon, id: String, request: StreamRequest, paced: Boolean = true, circuit: Boolean = true,
     ): AddonResult<StreamInfo> =
-        streamLike(addon, Route.DOWNLOAD, "download", id, request, paced, circuit)
+        streamLike(addon, Route.DOWNLOAD, "download", id, request, paced, circuit, waitForPreparing = false)
 
     /**
      * Keeps the song [id] of a Mornye extension ([addon] must be one): downloaded in the engine and moved to [destination],
@@ -428,6 +487,7 @@ class HttpAddonClient @Inject constructor(
 
     private suspend fun streamLike(
         addon: InstalledAddon, route: Route, segment: String, id: String, request: StreamRequest, paced: Boolean, circuit: Boolean,
+        waitForPreparing: Boolean,
     ): AddonResult<StreamInfo> {
         if (addon.dialect == AddonDialect.MORNYE) return mornyeStream(addon, route, id, request, paced, circuit)
         val opts = optionsFor(addon)
@@ -458,7 +518,35 @@ class HttpAddonClient @Inject constructor(
         if (first.isStreamAnswer()) wastedWaits.remove(addon.id)
         // Eclipse's per-song "still preparing": a foreground play waits once, briefly, then moves on.
         val preparing = ((first as? AddonResult.Failed)?.failure as? AddonFailure.Refused)?.takeIf { it.preparing }
-        if (preparing != null && !paced) {
+        // Selah advertises `prefetch` and uses 503 Retry-After while the hosted
+        // NullBeat fill is still installing the file. With the old fallback
+        // add-on gone, wait for that fill instead of dropping the song to the
+        // lossy chain after only one retry.
+        val longPrepareWait = waitForPreparing &&
+            addon.manifest.resources.any { it.equals("prefetch", ignoreCase = true) }
+        if (preparing != null && !paced && longPrepareWait) {
+            var last: AddonResult<StreamInfo> = first
+            var waitedMs = 0L
+            while (true) {
+                val failure = ((last as? AddonResult.Failed)?.failure as? AddonFailure.Refused) ?: break
+                if (!failure.preparing) break
+                val remaining = PREFETCH_PREPARING_WAIT_MS - waitedMs
+                if (remaining <= 0) break
+                val cap = minOf(preparingWaitCapMs.coerceAtLeast(1L), PREFETCH_RETRY_CAP_MS)
+                val waitMs = minOf(
+                    ((failure.retryAfterSec ?: 1) * 1000L).coerceIn(250L, cap),
+                    remaining,
+                )
+                debug("${addon.id} ${route.name.lowercase()}: still preparing; waiting ${waitMs} ms for the fill")
+                delay(waitMs)
+                waitedMs += waitMs
+                last = ask()
+            }
+            if (last.isStreamAnswer()) wastedWaits.remove(addon.id)
+            waitedFor[addon.id] = id to nowMs()
+            return last
+        }
+        if (preparing != null && !paced && waitForPreparing) {
             // The lossy pass of a play whose lossless pass just waited for this song asks once and moves on.
             val waited = waitedFor[addon.id]
             if (waited != null && waited.first == id && nowMs() - waited.second in 0 until PREPARING_SAME_PLAY_MS) return first
@@ -681,6 +769,7 @@ class HttpAddonClient @Inject constructor(
         params: List<Pair<String, String>>,
         signPayload: String?,
         opts: AddonValidator.Options,
+        body: String? = null,
         parse: (JsonElement, String) -> T,
     ): AddonResult<T> {
         val tag = "${addon?.id ?: "manifest"} ${route.name.lowercase()}"
@@ -705,9 +794,14 @@ class HttpAddonClient @Inject constructor(
                 val sameOrigin = url.sameOrigin(baseUrl)
                 // Building the request throws IllegalArgumentException, with the value in its
                 // message, for a token or header value a request can't carry: caught below.
-                val builder = Request.Builder().url(url).get()
+                val builder = Request.Builder().url(url)
                     .header("Accept", "application/json")
                     .header("User-Agent", userAgent)
+                if (body != null) {
+                    builder.post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                } else {
+                    builder.get()
+                }
                 val token = addon?.token?.takeIf { route != Route.MANIFEST }
                 if (sameOrigin && addon != null && token != null && addon.manifest.auth?.token == TokenPlacement.HEADER) {
                     builder.header(Auth.HEADER_NAME, token)
@@ -922,6 +1016,12 @@ class HttpAddonClient @Inject constructor(
 
         /** How long a foreground play waits for a song still being prepared, once: min(Retry-After, this). */
         const val PREPARING_WAIT_MS = 3_000L
+
+        /** How long a Selah (`prefetch`) play waits for its hosted fill before moving on: a cold fill takes ~20-30 s. */
+        const val PREFETCH_PREPARING_WAIT_MS = 30_000L
+
+        /** Longest single sleep between preparing polls of a Selah add-on. */
+        const val PREFETCH_RETRY_CAP_MS = 2_500L
 
         /**
          * The `quality` an Eclipse-family add-on is sent for [request] (the spec's `eclipseQuality`):
